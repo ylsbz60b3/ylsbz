@@ -9,6 +9,7 @@ scikit-learn>=1.2.0
 xgboost>=1.7.0  # 支持1.7+和2.0+版本
 shap>=0.41.0
 openpyxl>=3.0.0  # 用于读取Excel文件
+scipy>=1.9.0  # 用于趋势线拟合
 
 # 可选：如果需要更快的计算速度
 # numba>=0.56.0

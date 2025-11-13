@@ -284,89 +284,83 @@ output_path = os.path.join(output_dir, 'SHAP值详细数据.csv')
 shap_df.to_csv(output_path, index=False, encoding='utf-8-sig')
 print(f"✓ 详细SHAP值已保存到: {output_path}")
 
-# 10. SHAP可视化
-print("\n生成SHAP分析图...")
+# 10. SHAP可视化 - 散点图 + 趋势线
+print("\n生成SHAP分析图（散点图+趋势线）...")
 
-# 创建简洁的因子SHAP值条形图
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 8))
+from scipy.interpolate import make_interp_spline
+from sklearn.linear_model import LinearRegression
 
-# 左图：按重要性排序（绝对值）
-sorted_df = shap_importance_df.sort_values('平均|SHAP值|', ascending=True)
-colors_importance = ['steelblue'] * len(sorted_df)
-ax1.barh(sorted_df['因子'], sorted_df['平均|SHAP值|'], color=colors_importance)
-ax1.set_xlabel('平均|SHAP值| (特征重要性)', fontsize=12, fontweight='bold')
-ax1.set_title('因子重要性排名', fontsize=14, fontweight='bold')
-ax1.grid(axis='x', alpha=0.3)
+# 获取所有因子，按重要性排序
+top_features = shap_importance_df['因子'].tolist()
 
-# 在柱子上标注数值
-for i, v in enumerate(sorted_df['平均|SHAP值|']):
-    ax1.text(v, i, f' {v:.4f}', va='center', fontsize=9)
+# 创建网格图 (4行4列，最多显示13个因子)
+n_features = len(top_features)
+n_cols = 4
+n_rows = (n_features + n_cols - 1) // n_cols
+fig, axes = plt.subplots(n_rows, n_cols, figsize=(20, 5*n_rows))
+axes = axes.flatten() if n_features > 1 else [axes]
 
-# 右图：按影响方向（带正负）
-sorted_df2 = shap_importance_df.sort_values('平均SHAP值', ascending=True)
-colors_direction = ['red' if x > 0 else 'blue' for x in sorted_df2['平均SHAP值']]
-ax2.barh(sorted_df2['因子'], sorted_df2['平均SHAP值'], color=colors_direction, alpha=0.7)
-ax2.set_xlabel('平均SHAP值 (红=增加HbA1c, 蓝=降低HbA1c)', fontsize=12, fontweight='bold')
-ax2.set_title('因子影响方向', fontsize=14, fontweight='bold')
-ax2.axvline(0, color='black', linewidth=1.5, linestyle='-')
-ax2.grid(axis='x', alpha=0.3)
-
-# 在柱子上标注数值
-for i, v in enumerate(sorted_df2['平均SHAP值']):
-    if v > 0:
-        ax2.text(v, i, f' {v:.4f}', va='center', fontsize=9, ha='left')
-    else:
-        ax2.text(v, i, f'{v:.4f} ', va='center', fontsize=9, ha='right')
-
-plt.suptitle('每个因子的SHAP值分析', fontsize=16, fontweight='bold')
-plt.tight_layout()
-output_path = os.path.join(output_dir, '因子SHAP值图.png')
-plt.savefig(output_path, dpi=300, bbox_inches='tight')
-print(f"✓ 因子SHAP值图已保存到: {output_path}")
-plt.close()
-
-# 原始SHAP库的汇总图（可选）
-plt.figure(figsize=(12, 8))
-shap.summary_plot(shap_values, X_test, feature_names=features, show=False)
-plt.title('SHAP特征重要性汇总图', fontsize=14, fontweight='bold', pad=20)
-plt.tight_layout()
-output_path = os.path.join(output_dir, 'SHAP特征重要性图.png')
-plt.savefig(output_path, dpi=300, bbox_inches='tight')
-print(f"SHAP特征重要性图已保存到: {output_path}")
-plt.close()
-
-# SHAP Beeswarm Plot (影响趋势)
-plt.figure(figsize=(12, 8))
-shap.summary_plot(shap_values, X_test, feature_names=features, 
-                  plot_type="dot", show=False)
-plt.title('SHAP影响趋势图（蜂群图）', fontsize=14, fontweight='bold', pad=20)
-plt.tight_layout()
-output_path = os.path.join(output_dir, 'SHAP影响趋势图.png')
-plt.savefig(output_path, dpi=300, bbox_inches='tight')
-print(f"SHAP影响趋势图已保存到: {output_path}")
-plt.close()
-
-# 11. 前5个重要特征的依赖关系图
-print("\n生成特征依赖关系图...")
-top_5_features = feature_importance_df.head(5)['特征'].tolist()
-
-fig, axes = plt.subplots(2, 3, figsize=(18, 12))
-axes = axes.flatten()
-
-for idx, feature in enumerate(top_5_features):
+for idx, feature in enumerate(top_features):
     feature_idx = features.index(feature)
-    shap.dependence_plot(feature_idx, shap_values, X_test, 
-                         feature_names=features, ax=axes[idx], show=False)
-    axes[idx].set_title(f'{feature} 的影响趋势')
+    
+    # 获取该特征的值和对应的SHAP值
+    feature_values = X_test.iloc[:, feature_idx].values
+    feature_shap = shap_values[:, feature_idx]
+    
+    # 创建散点图
+    axes[idx].scatter(feature_values, feature_shap, alpha=0.6, s=30, color='steelblue')
+    
+    # 添加趋势线（使用局部加权回归或多项式拟合）
+    if len(feature_values) > 3:
+        # 按特征值排序
+        sorted_idx = np.argsort(feature_values)
+        x_sorted = feature_values[sorted_idx]
+        y_sorted = feature_shap[sorted_idx]
+        
+        # 使用平滑曲线拟合
+        try:
+            # 移除重复值
+            unique_idx = np.unique(x_sorted, return_index=True)[1]
+            x_unique = x_sorted[unique_idx]
+            y_unique = y_sorted[unique_idx]
+            
+            if len(x_unique) > 3:
+                # 使用样条插值
+                spl = make_interp_spline(x_unique, y_unique, k=min(3, len(x_unique)-1))
+                x_smooth = np.linspace(x_unique.min(), x_unique.max(), 200)
+                y_smooth = spl(x_smooth)
+                axes[idx].plot(x_smooth, y_smooth, color='red', linewidth=2.5, label='趋势线')
+        except:
+            # 如果样条插值失败，使用线性回归
+            lr = LinearRegression()
+            lr.fit(feature_values.reshape(-1, 1), feature_shap)
+            x_line = np.linspace(feature_values.min(), feature_values.max(), 100)
+            y_line = lr.predict(x_line.reshape(-1, 1))
+            axes[idx].plot(x_line, y_line, color='red', linewidth=2.5, linestyle='--', label='线性趋势')
+    
+    # 添加零线
+    axes[idx].axhline(y=0, color='black', linestyle='-', linewidth=0.8, alpha=0.5)
+    
+    # 设置标题和标签
+    mean_shap = shap_importance_df[shap_importance_df['因子']==feature]['平均SHAP值'].values[0]
+    direction = '↑' if mean_shap > 0 else '↓'
+    axes[idx].set_title(f'{feature} {direction}\n(平均SHAP: {mean_shap:.4f})', 
+                       fontsize=11, fontweight='bold')
+    axes[idx].set_xlabel(f'{feature} 值', fontsize=10)
+    axes[idx].set_ylabel('SHAP值 (对HbA1c的影响)', fontsize=10)
+    axes[idx].grid(True, alpha=0.3)
+    axes[idx].legend(loc='best', fontsize=8)
 
 # 隐藏多余的子图
-axes[5].axis('off')
+for idx in range(n_features, len(axes)):
+    axes[idx].axis('off')
 
-plt.suptitle('Top 5重要特征的依赖关系图', fontsize=16, fontweight='bold')
+plt.suptitle('每个因子的SHAP值散点图 + 趋势线\n(红线显示影响趋势，↑=增加HbA1c，↓=降低HbA1c)', 
+             fontsize=16, fontweight='bold')
 plt.tight_layout()
-output_path = os.path.join(output_dir, '特征依赖关系图.png')
+output_path = os.path.join(output_dir, '因子SHAP散点趋势图.png')
 plt.savefig(output_path, dpi=300, bbox_inches='tight')
-print(f"特征依赖关系图已保存到: {output_path}")
+print(f"✓ 因子SHAP散点趋势图已保存到: {output_path}")
 plt.close()
 
 # 12. 生成详细的分析报告
@@ -491,21 +485,19 @@ print(f"\n所有结果文件已保存到: {output_dir}")
 print("\n" + "=" * 60)
 print("📊 核心结果文件（重点查看）:")
 print("=" * 60)
-print("1. 因子SHAP值汇总.csv ⭐ - 每个因子的SHAP值（最重要！）")
-print("2. 因子SHAP值图.png ⭐ - 因子SHAP值可视化")
+print("1. 因子SHAP值汇总.csv ⭐⭐⭐ - 每个因子的SHAP值（最重要！）")
+print("2. 因子SHAP散点趋势图.png ⭐⭐⭐ - 散点图+趋势线（最直观！）")
 print("3. 特征重要性.csv ⭐ - 特征重要性排名")
 print("4. 分析报告.txt - 完整分析报告")
 print("\n其他文件:")
 print("5. SHAP值详细数据.csv - 每个样本的详细SHAP值")
 print("6. 特征重要性图.png - XGBoost特征重要性")
-print("7. SHAP特征重要性图.png - SHAP库生成的重要性图")
-print("8. SHAP影响趋势图.png - 蜂群图（显示特征值与影响关系）")
-print("9. 特征依赖关系图.png - Top 5特征依赖分析")
-print("10. 特征相关性热图.png - 特征相关性矩阵")
-print("11. 预测效果图.png - 预测vs实际值对比")
+print("7. 特征相关性热图.png - 特征相关性矩阵")
+print("8. 预测效果图.png - 预测vs实际值对比")
 print("\n" + "=" * 60)
 print(f"📁 请在文件夹 {output_dir} 中查看这些文件！")
 print("=" * 60)
 print("\n💡 重点查看：")
-print("   - 因子SHAP值汇总.csv：每个因子的具体数值")
-print("   - 因子SHAP值图.png：直观的可视化图表")
+print("   - 因子SHAP值汇总.csv：每个因子的数值和影响方向")
+print("   - 因子SHAP散点趋势图.png：每个因子的值如何影响HbA1c")
+print("     (蓝色散点=实际数据，红色线=趋势，↑=增加HbA1c，↓=降低HbA1c)")

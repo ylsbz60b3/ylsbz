@@ -82,22 +82,48 @@ print("\n" + "=" * 60)
 print("训练XGBoost模型...")
 
 # 创建XGBoost回归模型
-model = xgb.XGBRegressor(
-    objective='reg:squarederror',
-    n_estimators=200,
-    max_depth=6,
-    learning_rate=0.1,
-    subsample=0.8,
-    colsample_bytree=0.8,
-    random_state=42,
-    n_jobs=-1
-)
+# 根据XGBoost版本调整参数
+xgb_version = xgb.__version__
+print(f"XGBoost版本: {xgb_version}")
+
+if int(xgb_version.split('.')[0]) >= 2:
+    # XGBoost 2.0+ 版本
+    model = xgb.XGBRegressor(
+        objective='reg:squarederror',
+        n_estimators=200,
+        max_depth=6,
+        learning_rate=0.1,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        random_state=42,
+        n_jobs=-1,
+        early_stopping_rounds=20  # 新版本在这里设置
+    )
+else:
+    # XGBoost 1.x 版本
+    model = xgb.XGBRegressor(
+        objective='reg:squarederror',
+        n_estimators=200,
+        max_depth=6,
+        learning_rate=0.1,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        random_state=42,
+        n_jobs=-1
+    )
 
 # 训练模型
-model.fit(X_train, y_train, 
-          eval_set=[(X_test, y_test)],
-          early_stopping_rounds=20,
-          verbose=False)
+if int(xgb_version.split('.')[0]) >= 2:
+    # XGBoost 2.0+ 版本：early_stopping_rounds已在初始化时设置
+    model.fit(X_train, y_train, 
+              eval_set=[(X_test, y_test)],
+              verbose=False)
+else:
+    # XGBoost 1.x 版本：在fit()中设置early_stopping_rounds
+    model.fit(X_train, y_train, 
+              eval_set=[(X_test, y_test)],
+              early_stopping_rounds=20,
+              verbose=False)
 
 # 6. 模型评估
 print("\n" + "=" * 60)

@@ -1,8 +1,14 @@
+# XGBoost糖尿病HbA1c分析依赖包
+# 支持XGBoost 1.x和2.x版本
+
 pandas>=1.5.0
 numpy>=1.23.0
 matplotlib>=3.6.0
 seaborn>=0.12.0
 scikit-learn>=1.2.0
-xgboost>=1.7.0
+xgboost>=1.7.0  # 支持1.7+和2.0+版本
 shap>=0.41.0
-openpyxl>=3.0.0
+openpyxl>=3.0.0  # 用于读取Excel文件
+
+# 可选：如果需要更快的计算速度
+# numba>=0.56.0

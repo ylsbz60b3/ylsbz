@@ -24,6 +24,11 @@ print("正在读取数据...")
 data_path = r"D:\糖尿病\1113\清洗后的数据.xlsx"
 df = pd.read_excel(data_path)
 
+# 设置输出目录为数据文件所在目录
+import os
+output_dir = os.path.dirname(data_path)
+print(f"输出目录: {output_dir}")
+
 print(f"数据形状: {df.shape}")
 print(f"\n数据列名: {df.columns.tolist()}")
 print(f"\n数据前5行:\n{df.head()}")
@@ -209,8 +214,9 @@ print("\n特征重要性排名:")
 print(feature_importance_df.to_string(index=False))
 
 # 保存特征重要性到CSV
-feature_importance_df.to_csv('特征重要性.csv', index=False, encoding='utf-8-sig')
-print("\n特征重要性已保存到: 特征重要性.csv")
+output_path = os.path.join(output_dir, '特征重要性.csv')
+feature_importance_df.to_csv(output_path, index=False, encoding='utf-8-sig')
+print(f"\n特征重要性已保存到: {output_path}")
 
 # 8. 可视化特征重要性
 print("\n" + "=" * 60)
@@ -230,8 +236,9 @@ for idx, (imp_type, title) in enumerate(zip(importance_types, titles)):
     axes[idx].grid(axis='x', alpha=0.3)
 
 plt.tight_layout()
-plt.savefig('特征重要性图.png', dpi=300, bbox_inches='tight')
-print("特征重要性图已保存到: 特征重要性图.png")
+output_path = os.path.join(output_dir, '特征重要性图.png')
+plt.savefig(output_path, dpi=300, bbox_inches='tight')
+print(f"特征重要性图已保存到: {output_path}")
 
 # 9. SHAP值分析（影响趋势）
 print("\n" + "=" * 60)
@@ -245,8 +252,9 @@ shap_values = explainer.shap_values(X_test)
 shap_df = pd.DataFrame(shap_values, columns=features)
 shap_df['实际HbA1c'] = y_test.values
 shap_df['预测HbA1c'] = y_pred_test
-shap_df.to_csv('SHAP值分析.csv', index=False, encoding='utf-8-sig')
-print("SHAP值已保存到: SHAP值分析.csv")
+output_path = os.path.join(output_dir, 'SHAP值分析.csv')
+shap_df.to_csv(output_path, index=False, encoding='utf-8-sig')
+print(f"SHAP值已保存到: {output_path}")
 
 # 10. SHAP可视化
 print("\n生成SHAP分析图...")
@@ -256,8 +264,9 @@ plt.figure(figsize=(12, 8))
 shap.summary_plot(shap_values, X_test, feature_names=features, show=False)
 plt.title('SHAP特征重要性汇总图', fontsize=14, fontweight='bold', pad=20)
 plt.tight_layout()
-plt.savefig('SHAP特征重要性图.png', dpi=300, bbox_inches='tight')
-print("SHAP特征重要性图已保存到: SHAP特征重要性图.png")
+output_path = os.path.join(output_dir, 'SHAP特征重要性图.png')
+plt.savefig(output_path, dpi=300, bbox_inches='tight')
+print(f"SHAP特征重要性图已保存到: {output_path}")
 plt.close()
 
 # SHAP Beeswarm Plot (影响趋势)
@@ -266,8 +275,9 @@ shap.summary_plot(shap_values, X_test, feature_names=features,
                   plot_type="dot", show=False)
 plt.title('SHAP影响趋势图（蜂群图）', fontsize=14, fontweight='bold', pad=20)
 plt.tight_layout()
-plt.savefig('SHAP影响趋势图.png', dpi=300, bbox_inches='tight')
-print("SHAP影响趋势图已保存到: SHAP影响趋势图.png")
+output_path = os.path.join(output_dir, 'SHAP影响趋势图.png')
+plt.savefig(output_path, dpi=300, bbox_inches='tight')
+print(f"SHAP影响趋势图已保存到: {output_path}")
 plt.close()
 
 # 11. 前5个重要特征的依赖关系图
@@ -288,8 +298,9 @@ axes[5].axis('off')
 
 plt.suptitle('Top 5重要特征的依赖关系图', fontsize=16, fontweight='bold')
 plt.tight_layout()
-plt.savefig('特征依赖关系图.png', dpi=300, bbox_inches='tight')
-print("特征依赖关系图已保存到: 特征依赖关系图.png")
+output_path = os.path.join(output_dir, '特征依赖关系图.png')
+plt.savefig(output_path, dpi=300, bbox_inches='tight')
+print(f"特征依赖关系图已保存到: {output_path}")
 plt.close()
 
 # 12. 生成详细的分析报告
@@ -357,9 +368,10 @@ report += f"""
 print(report)
 
 # 保存报告
-with open('分析报告.txt', 'w', encoding='utf-8') as f:
+output_path = os.path.join(output_dir, '分析报告.txt')
+with open(output_path, 'w', encoding='utf-8') as f:
     f.write(report)
-print("\n分析报告已保存到: 分析报告.txt")
+print(f"\n分析报告已保存到: {output_path}")
 
 # 13. 特征相关性分析
 print("\n" + "=" * 60)
@@ -371,8 +383,9 @@ sns.heatmap(correlation_matrix, annot=True, fmt='.2f', cmap='coolwarm',
             center=0, square=True, linewidths=1, cbar_kws={"shrink": 0.8})
 plt.title('特征相关性热图', fontsize=16, fontweight='bold', pad=20)
 plt.tight_layout()
-plt.savefig('特征相关性热图.png', dpi=300, bbox_inches='tight')
-print("特征相关性热图已保存到: 特征相关性热图.png")
+output_path = os.path.join(output_dir, '特征相关性热图.png')
+plt.savefig(output_path, dpi=300, bbox_inches='tight')
+print(f"特征相关性热图已保存到: {output_path}")
 plt.close()
 
 # 14. 预测值vs实际值散点图
@@ -400,13 +413,15 @@ ax2.grid(True, alpha=0.3)
 
 plt.suptitle('XGBoost模型预测效果对比', fontsize=16, fontweight='bold')
 plt.tight_layout()
-plt.savefig('预测效果图.png', dpi=300, bbox_inches='tight')
-print("预测效果图已保存到: 预测效果图.png")
+output_path = os.path.join(output_dir, '预测效果图.png')
+plt.savefig(output_path, dpi=300, bbox_inches='tight')
+print(f"预测效果图已保存到: {output_path}")
 plt.close()
 
 print("\n" + "=" * 60)
 print("所有分析完成！")
 print("=" * 60)
+print(f"\n所有结果文件已保存到: {output_dir}")
 print("\n生成的文件列表:")
 print("1. 特征重要性.csv")
 print("2. SHAP值分析.csv")
@@ -417,4 +432,4 @@ print("6. SHAP影响趋势图.png")
 print("7. 特征依赖关系图.png")
 print("8. 特征相关性热图.png")
 print("9. 预测效果图.png")
-print("\n请查看这些文件了解详细的分析结果！")
+print(f"\n请在文件夹 {output_dir} 中查看这些文件了解详细的分析结果！")

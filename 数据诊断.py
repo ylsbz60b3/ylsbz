@@ -30,6 +30,11 @@ except Exception as e:
     print(f"✗ 数据读取失败: {e}")
     exit(1)
 
+# 设置输出目录为数据文件所在目录
+import os
+output_dir = os.path.dirname(data_path)
+print(f"输出目录: {output_dir}")
+
 # 2. 基本信息
 print("\n" + "=" * 70)
 print("1. 基本信息")
@@ -124,8 +129,9 @@ if 'hba1c' in df.columns:
     axes[1].grid(alpha=0.3)
     
     plt.tight_layout()
-    plt.savefig('HbA1c分布诊断.png', dpi=300, bbox_inches='tight')
-    print("\n✓ HbA1c分布图已保存: HbA1c分布诊断.png")
+    output_path = os.path.join(output_dir, 'HbA1c分布诊断.png')
+    plt.savefig(output_path, dpi=300, bbox_inches='tight')
+    print(f"\n✓ HbA1c分布图已保存: {output_path}")
     plt.close()
     
 else:
@@ -208,8 +214,9 @@ if 'hba1c' in df.columns and len(existing_features) > 0:
     plt.axvline(0, color='black', linewidth=0.5)
     plt.grid(axis='x', alpha=0.3)
     plt.tight_layout()
-    plt.savefig('特征相关性诊断.png', dpi=300, bbox_inches='tight')
-    print("\n✓ 特征相关性图已保存: 特征相关性诊断.png")
+    output_path = os.path.join(output_dir, '特征相关性诊断.png')
+    plt.savefig(output_path, dpi=300, bbox_inches='tight')
+    print(f"\n✓ 特征相关性图已保存: {output_path}")
     plt.close()
 
 # 7. 多重共线性检查
@@ -312,7 +319,9 @@ else:
 print("\n" + "=" * 70)
 print("数据诊断完成！")
 print("=" * 70)
+print(f"\n诊断结果已保存到: {output_dir}")
 print("\n生成的文件:")
 print("  - HbA1c分布诊断.png")
 print("  - 特征相关性诊断.png")
 print("\n下一步: 运行 python xgboost_analysis.py 进行完整分析")
+print(f"所有分析结果都将保存到: {output_dir}")

@@ -1,0 +1,366 @@
+"""
+XGBoost模型训练和特征重要性分析
+用于分析HbA1c与各环境及健康因素的关系
+"""
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.model_selection import train_test_split, cross_val_score
+from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error
+import xgboost as xgb
+import shap
+import warnings
+warnings.filterwarnings('ignore')
+
+# 设置中文字体
+plt.rcParams['font.sans-serif'] = ['SimHei', 'DejaVu Sans']
+plt.rcParams['axes.unicode_minus'] = False
+
+# 1. 读取数据
+print("=" * 60)
+print("正在读取数据...")
+data_path = r"D:\糖尿病\1113\清洗后的数据.xlsx"
+df = pd.read_excel(data_path)
+
+print(f"数据形状: {df.shape}")
+print(f"\n数据列名: {df.columns.tolist()}")
+print(f"\n数据前5行:\n{df.head()}")
+
+# 2. 定义特征和目标变量
+target = 'hba1c'
+features = ['BMI', '年龄', 'NDVI', 'ACC', 'NTL', 'SO2', 'NO2', 'O3', 
+            'PM2_5', 'PM10', 'PRE', 'TEM', 'WET']
+
+# 检查列名是否存在
+missing_cols = [col for col in [target] + features if col not in df.columns]
+if missing_cols:
+    print(f"\n警告：以下列名在数据中不存在: {missing_cols}")
+    print("将使用数据中实际存在的列名...")
+    
+# 提取特征和目标变量
+X = df[features]
+y = df[target]
+
+print("\n" + "=" * 60)
+print(f"特征变量数量: {X.shape[1]}")
+print(f"样本数量: {X.shape[0]}")
+print(f"\n目标变量描述统计:")
+print(y.describe())
+
+# 3. 数据预处理 - 处理缺失值
+print("\n" + "=" * 60)
+print("检查缺失值...")
+missing_counts = X.isnull().sum()
+if missing_counts.sum() > 0:
+    print("缺失值情况:")
+    print(missing_counts[missing_counts > 0])
+    X = X.fillna(X.mean())
+    print("已用均值填充缺失值")
+else:
+    print("数据无缺失值")
+
+# 检查目标变量缺失值
+if y.isnull().sum() > 0:
+    print(f"目标变量有 {y.isnull().sum()} 个缺失值，已删除")
+    valid_idx = ~y.isnull()
+    X = X[valid_idx]
+    y = y[valid_idx]
+
+# 4. 划分训练集和测试集
+print("\n" + "=" * 60)
+print("划分训练集和测试集 (80:20)...")
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+print(f"训练集大小: {X_train.shape[0]}")
+print(f"测试集大小: {X_test.shape[0]}")
+
+# 5. 训练XGBoost模型
+print("\n" + "=" * 60)
+print("训练XGBoost模型...")
+
+# 创建XGBoost回归模型
+model = xgb.XGBRegressor(
+    objective='reg:squarederror',
+    n_estimators=200,
+    max_depth=6,
+    learning_rate=0.1,
+    subsample=0.8,
+    colsample_bytree=0.8,
+    random_state=42,
+    n_jobs=-1
+)
+
+# 训练模型
+model.fit(X_train, y_train, 
+          eval_set=[(X_test, y_test)],
+          early_stopping_rounds=20,
+          verbose=False)
+
+# 6. 模型评估
+print("\n" + "=" * 60)
+print("模型评估:")
+y_pred_train = model.predict(X_train)
+y_pred_test = model.predict(X_test)
+
+train_rmse = np.sqrt(mean_squared_error(y_train, y_pred_train))
+test_rmse = np.sqrt(mean_squared_error(y_test, y_pred_test))
+train_r2 = r2_score(y_train, y_pred_train)
+test_r2 = r2_score(y_test, y_pred_test)
+test_mae = mean_absolute_error(y_test, y_pred_test)
+
+print(f"训练集 RMSE: {train_rmse:.4f}")
+print(f"测试集 RMSE: {test_rmse:.4f}")
+print(f"训练集 R²: {train_r2:.4f}")
+print(f"测试集 R²: {test_r2:.4f}")
+print(f"测试集 MAE: {test_mae:.4f}")
+
+# 交叉验证
+cv_scores = cross_val_score(model, X, y, cv=5, 
+                            scoring='neg_root_mean_squared_error')
+print(f"\n5折交叉验证 RMSE: {-cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})")
+
+# 7. 特征重要性分析
+print("\n" + "=" * 60)
+print("特征重要性分析:")
+
+# 获取三种特征重要性
+importance_weight = model.feature_importances_
+importance_gain = model.get_booster().get_score(importance_type='gain')
+importance_cover = model.get_booster().get_score(importance_type='cover')
+
+# 创建特征重要性数据框
+feature_importance_df = pd.DataFrame({
+    '特征': features,
+    '重要性(Weight)': importance_weight
+})
+
+# 添加Gain和Cover重要性（需要映射特征名）
+feature_mapping = {f'f{i}': features[i] for i in range(len(features))}
+feature_importance_df['重要性(Gain)'] = feature_importance_df['特征'].apply(
+    lambda x: importance_gain.get([k for k, v in feature_mapping.items() if v == x][0], 0)
+)
+feature_importance_df['重要性(Cover)'] = feature_importance_df['特征'].apply(
+    lambda x: importance_cover.get([k for k, v in feature_mapping.items() if v == x][0], 0)
+)
+
+# 归一化重要性
+for col in ['重要性(Weight)', '重要性(Gain)', '重要性(Cover)']:
+    feature_importance_df[col] = feature_importance_df[col] / feature_importance_df[col].sum()
+
+feature_importance_df = feature_importance_df.sort_values('重要性(Weight)', ascending=False)
+print("\n特征重要性排名:")
+print(feature_importance_df.to_string(index=False))
+
+# 保存特征重要性到CSV
+feature_importance_df.to_csv('特征重要性.csv', index=False, encoding='utf-8-sig')
+print("\n特征重要性已保存到: 特征重要性.csv")
+
+# 8. 可视化特征重要性
+print("\n" + "=" * 60)
+print("生成特征重要性可视化图...")
+
+fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+fig.suptitle('XGBoost特征重要性分析', fontsize=16, fontweight='bold')
+
+importance_types = ['重要性(Weight)', '重要性(Gain)', '重要性(Cover)']
+titles = ['特征重要性 (Weight)', '特征重要性 (Gain)', '特征重要性 (Cover)']
+
+for idx, (imp_type, title) in enumerate(zip(importance_types, titles)):
+    sorted_df = feature_importance_df.sort_values(imp_type)
+    axes[idx].barh(sorted_df['特征'], sorted_df[imp_type], color='steelblue')
+    axes[idx].set_xlabel('重要性分数')
+    axes[idx].set_title(title)
+    axes[idx].grid(axis='x', alpha=0.3)
+
+plt.tight_layout()
+plt.savefig('特征重要性图.png', dpi=300, bbox_inches='tight')
+print("特征重要性图已保存到: 特征重要性图.png")
+
+# 9. SHAP值分析（影响趋势）
+print("\n" + "=" * 60)
+print("计算SHAP值（这可能需要一些时间）...")
+
+# 创建SHAP解释器
+explainer = shap.TreeExplainer(model)
+shap_values = explainer.shap_values(X_test)
+
+# 保存SHAP值到数据框
+shap_df = pd.DataFrame(shap_values, columns=features)
+shap_df['实际HbA1c'] = y_test.values
+shap_df['预测HbA1c'] = y_pred_test
+shap_df.to_csv('SHAP值分析.csv', index=False, encoding='utf-8-sig')
+print("SHAP值已保存到: SHAP值分析.csv")
+
+# 10. SHAP可视化
+print("\n生成SHAP分析图...")
+
+# SHAP Summary Plot (特征重要性)
+plt.figure(figsize=(12, 8))
+shap.summary_plot(shap_values, X_test, feature_names=features, show=False)
+plt.title('SHAP特征重要性汇总图', fontsize=14, fontweight='bold', pad=20)
+plt.tight_layout()
+plt.savefig('SHAP特征重要性图.png', dpi=300, bbox_inches='tight')
+print("SHAP特征重要性图已保存到: SHAP特征重要性图.png")
+plt.close()
+
+# SHAP Beeswarm Plot (影响趋势)
+plt.figure(figsize=(12, 8))
+shap.summary_plot(shap_values, X_test, feature_names=features, 
+                  plot_type="dot", show=False)
+plt.title('SHAP影响趋势图（蜂群图）', fontsize=14, fontweight='bold', pad=20)
+plt.tight_layout()
+plt.savefig('SHAP影响趋势图.png', dpi=300, bbox_inches='tight')
+print("SHAP影响趋势图已保存到: SHAP影响趋势图.png")
+plt.close()
+
+# 11. 前5个重要特征的依赖关系图
+print("\n生成特征依赖关系图...")
+top_5_features = feature_importance_df.head(5)['特征'].tolist()
+
+fig, axes = plt.subplots(2, 3, figsize=(18, 12))
+axes = axes.flatten()
+
+for idx, feature in enumerate(top_5_features):
+    feature_idx = features.index(feature)
+    shap.dependence_plot(feature_idx, shap_values, X_test, 
+                         feature_names=features, ax=axes[idx], show=False)
+    axes[idx].set_title(f'{feature} 的影响趋势')
+
+# 隐藏多余的子图
+axes[5].axis('off')
+
+plt.suptitle('Top 5重要特征的依赖关系图', fontsize=16, fontweight='bold')
+plt.tight_layout()
+plt.savefig('特征依赖关系图.png', dpi=300, bbox_inches='tight')
+print("特征依赖关系图已保存到: 特征依赖关系图.png")
+plt.close()
+
+# 12. 生成详细的分析报告
+print("\n" + "=" * 60)
+print("生成分析报告...")
+
+report = f"""
+{'='*60}
+XGBoost模型分析报告
+{'='*60}
+
+1. 数据概况
+-----------
+- 总样本数: {len(df)}
+- 特征数量: {len(features)}
+- 训练集样本: {len(X_train)}
+- 测试集样本: {len(X_test)}
+
+2. 目标变量（HbA1c）统计
+-----------------------
+- 均值: {y.mean():.4f}
+- 标准差: {y.std():.4f}
+- 最小值: {y.min():.4f}
+- 最大值: {y.max():.4f}
+- 中位数: {y.median():.4f}
+
+3. 模型性能
+-----------
+- 训练集 RMSE: {train_rmse:.4f}
+- 测试集 RMSE: {test_rmse:.4f}
+- 训练集 R²: {train_r2:.4f}
+- 测试集 R²: {test_r2:.4f}
+- 测试集 MAE: {test_mae:.4f}
+- 5折交叉验证 RMSE: {-cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})
+
+4. 特征重要性排名（前10）
+-------------------------
+"""
+
+for i, row in feature_importance_df.head(10).iterrows():
+    report += f"{row['特征']:10s} - Weight: {row['重要性(Weight)']:.4f}, Gain: {row['重要性(Gain)']:.4f}, Cover: {row['重要性(Cover)']:.4f}\n"
+
+report += f"""
+
+5. 主要发现
+-----------
+- 最重要特征: {feature_importance_df.iloc[0]['特征']} (重要性: {feature_importance_df.iloc[0]['重要性(Weight)']:.4f})
+- 模型解释度: R² = {test_r2:.4f} (表示模型可以解释 {test_r2*100:.2f}% 的变异)
+- 预测误差: RMSE = {test_rmse:.4f}, MAE = {test_mae:.4f}
+
+6. 输出文件
+-----------
+- 特征重要性.csv: 详细的特征重要性数据
+- SHAP值分析.csv: 每个样本的SHAP值
+- 特征重要性图.png: 三种重要性指标的可视化
+- SHAP特征重要性图.png: SHAP值特征重要性
+- SHAP影响趋势图.png: 特征值与影响的关系
+- 特征依赖关系图.png: Top 5特征的详细依赖关系
+
+{'='*60}
+分析完成！
+{'='*60}
+"""
+
+print(report)
+
+# 保存报告
+with open('分析报告.txt', 'w', encoding='utf-8') as f:
+    f.write(report)
+print("\n分析报告已保存到: 分析报告.txt")
+
+# 13. 特征相关性分析
+print("\n" + "=" * 60)
+print("生成特征相关性热图...")
+
+plt.figure(figsize=(14, 12))
+correlation_matrix = X.corr()
+sns.heatmap(correlation_matrix, annot=True, fmt='.2f', cmap='coolwarm', 
+            center=0, square=True, linewidths=1, cbar_kws={"shrink": 0.8})
+plt.title('特征相关性热图', fontsize=16, fontweight='bold', pad=20)
+plt.tight_layout()
+plt.savefig('特征相关性热图.png', dpi=300, bbox_inches='tight')
+print("特征相关性热图已保存到: 特征相关性热图.png")
+plt.close()
+
+# 14. 预测值vs实际值散点图
+print("\n生成预测效果图...")
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
+
+# 训练集
+ax1.scatter(y_train, y_pred_train, alpha=0.5, s=20)
+ax1.plot([y_train.min(), y_train.max()], 
+         [y_train.min(), y_train.max()], 'r--', lw=2)
+ax1.set_xlabel('实际HbA1c值')
+ax1.set_ylabel('预测HbA1c值')
+ax1.set_title(f'训练集预测效果 (R² = {train_r2:.4f})')
+ax1.grid(True, alpha=0.3)
+
+# 测试集
+ax2.scatter(y_test, y_pred_test, alpha=0.5, s=20, color='green')
+ax2.plot([y_test.min(), y_test.max()], 
+         [y_test.min(), y_test.max()], 'r--', lw=2)
+ax2.set_xlabel('实际HbA1c值')
+ax2.set_ylabel('预测HbA1c值')
+ax2.set_title(f'测试集预测效果 (R² = {test_r2:.4f})')
+ax2.grid(True, alpha=0.3)
+
+plt.suptitle('XGBoost模型预测效果对比', fontsize=16, fontweight='bold')
+plt.tight_layout()
+plt.savefig('预测效果图.png', dpi=300, bbox_inches='tight')
+print("预测效果图已保存到: 预测效果图.png")
+plt.close()
+
+print("\n" + "=" * 60)
+print("所有分析完成！")
+print("=" * 60)
+print("\n生成的文件列表:")
+print("1. 特征重要性.csv")
+print("2. SHAP值分析.csv")
+print("3. 分析报告.txt")
+print("4. 特征重要性图.png")
+print("5. SHAP特征重要性图.png")
+print("6. SHAP影响趋势图.png")
+print("7. 特征依赖关系图.png")
+print("8. 特征相关性热图.png")
+print("9. 预测效果图.png")
+print("\n请查看这些文件了解详细的分析结果！")

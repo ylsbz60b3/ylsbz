@@ -248,18 +248,84 @@ print("计算SHAP值（这可能需要一些时间）...")
 explainer = shap.TreeExplainer(model)
 shap_values = explainer.shap_values(X_test)
 
-# 保存SHAP值到数据框
+# 计算每个因子的平均SHAP值（重要性）
+print("\n" + "=" * 60)
+print("每个因子的SHAP值（特征重要性）:")
+print("=" * 60)
+
+# 计算平均绝对SHAP值（代表特征重要性）
+mean_abs_shap = np.abs(shap_values).mean(axis=0)
+mean_shap = shap_values.mean(axis=0)  # 平均SHAP值（带方向）
+
+# 创建SHAP重要性汇总表
+shap_importance_df = pd.DataFrame({
+    '因子': features,
+    '平均|SHAP值|': mean_abs_shap,
+    '平均SHAP值': mean_shap
+})
+shap_importance_df = shap_importance_df.sort_values('平均|SHAP值|', ascending=False)
+shap_importance_df['影响方向'] = shap_importance_df['平均SHAP值'].apply(
+    lambda x: '正向(↑)' if x > 0 else '负向(↓)'
+)
+
+print("\n因子SHAP值排名（从高到低）:")
+print(shap_importance_df.to_string(index=False))
+
+# 保存因子SHAP值
+output_path = os.path.join(output_dir, '因子SHAP值汇总.csv')
+shap_importance_df.to_csv(output_path, index=False, encoding='utf-8-sig')
+print(f"\n✓ 因子SHAP值已保存到: {output_path}")
+
+# 保存详细的SHAP值到数据框（每个样本的SHAP值）
 shap_df = pd.DataFrame(shap_values, columns=features)
 shap_df['实际HbA1c'] = y_test.values
 shap_df['预测HbA1c'] = y_pred_test
-output_path = os.path.join(output_dir, 'SHAP值分析.csv')
+output_path = os.path.join(output_dir, 'SHAP值详细数据.csv')
 shap_df.to_csv(output_path, index=False, encoding='utf-8-sig')
-print(f"SHAP值已保存到: {output_path}")
+print(f"✓ 详细SHAP值已保存到: {output_path}")
 
 # 10. SHAP可视化
 print("\n生成SHAP分析图...")
 
-# SHAP Summary Plot (特征重要性)
+# 创建简洁的因子SHAP值条形图
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 8))
+
+# 左图：按重要性排序（绝对值）
+sorted_df = shap_importance_df.sort_values('平均|SHAP值|', ascending=True)
+colors_importance = ['steelblue'] * len(sorted_df)
+ax1.barh(sorted_df['因子'], sorted_df['平均|SHAP值|'], color=colors_importance)
+ax1.set_xlabel('平均|SHAP值| (特征重要性)', fontsize=12, fontweight='bold')
+ax1.set_title('因子重要性排名', fontsize=14, fontweight='bold')
+ax1.grid(axis='x', alpha=0.3)
+
+# 在柱子上标注数值
+for i, v in enumerate(sorted_df['平均|SHAP值|']):
+    ax1.text(v, i, f' {v:.4f}', va='center', fontsize=9)
+
+# 右图：按影响方向（带正负）
+sorted_df2 = shap_importance_df.sort_values('平均SHAP值', ascending=True)
+colors_direction = ['red' if x > 0 else 'blue' for x in sorted_df2['平均SHAP值']]
+ax2.barh(sorted_df2['因子'], sorted_df2['平均SHAP值'], color=colors_direction, alpha=0.7)
+ax2.set_xlabel('平均SHAP值 (红=增加HbA1c, 蓝=降低HbA1c)', fontsize=12, fontweight='bold')
+ax2.set_title('因子影响方向', fontsize=14, fontweight='bold')
+ax2.axvline(0, color='black', linewidth=1.5, linestyle='-')
+ax2.grid(axis='x', alpha=0.3)
+
+# 在柱子上标注数值
+for i, v in enumerate(sorted_df2['平均SHAP值']):
+    if v > 0:
+        ax2.text(v, i, f' {v:.4f}', va='center', fontsize=9, ha='left')
+    else:
+        ax2.text(v, i, f'{v:.4f} ', va='center', fontsize=9, ha='right')
+
+plt.suptitle('每个因子的SHAP值分析', fontsize=16, fontweight='bold')
+plt.tight_layout()
+output_path = os.path.join(output_dir, '因子SHAP值图.png')
+plt.savefig(output_path, dpi=300, bbox_inches='tight')
+print(f"✓ 因子SHAP值图已保存到: {output_path}")
+plt.close()
+
+# 原始SHAP库的汇总图（可选）
 plt.figure(figsize=(12, 8))
 shap.summary_plot(shap_values, X_test, feature_names=features, show=False)
 plt.title('SHAP特征重要性汇总图', fontsize=14, fontweight='bold', pad=20)
@@ -422,14 +488,24 @@ print("\n" + "=" * 60)
 print("所有分析完成！")
 print("=" * 60)
 print(f"\n所有结果文件已保存到: {output_dir}")
-print("\n生成的文件列表:")
-print("1. 特征重要性.csv")
-print("2. SHAP值分析.csv")
-print("3. 分析报告.txt")
-print("4. 特征重要性图.png")
-print("5. SHAP特征重要性图.png")
-print("6. SHAP影响趋势图.png")
-print("7. 特征依赖关系图.png")
-print("8. 特征相关性热图.png")
-print("9. 预测效果图.png")
-print(f"\n请在文件夹 {output_dir} 中查看这些文件了解详细的分析结果！")
+print("\n" + "=" * 60)
+print("📊 核心结果文件（重点查看）:")
+print("=" * 60)
+print("1. 因子SHAP值汇总.csv ⭐ - 每个因子的SHAP值（最重要！）")
+print("2. 因子SHAP值图.png ⭐ - 因子SHAP值可视化")
+print("3. 特征重要性.csv ⭐ - 特征重要性排名")
+print("4. 分析报告.txt - 完整分析报告")
+print("\n其他文件:")
+print("5. SHAP值详细数据.csv - 每个样本的详细SHAP值")
+print("6. 特征重要性图.png - XGBoost特征重要性")
+print("7. SHAP特征重要性图.png - SHAP库生成的重要性图")
+print("8. SHAP影响趋势图.png - 蜂群图（显示特征值与影响关系）")
+print("9. 特征依赖关系图.png - Top 5特征依赖分析")
+print("10. 特征相关性热图.png - 特征相关性矩阵")
+print("11. 预测效果图.png - 预测vs实际值对比")
+print("\n" + "=" * 60)
+print(f"📁 请在文件夹 {output_dir} 中查看这些文件！")
+print("=" * 60)
+print("\n💡 重点查看：")
+print("   - 因子SHAP值汇总.csv：每个因子的具体数值")
+print("   - 因子SHAP值图.png：直观的可视化图表")

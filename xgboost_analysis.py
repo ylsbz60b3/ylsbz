@@ -143,10 +143,38 @@ print(f"训练集 R²: {train_r2:.4f}")
 print(f"测试集 R²: {test_r2:.4f}")
 print(f"测试集 MAE: {test_mae:.4f}")
 
+# 模型性能诊断
+if test_r2 < 0.3:
+    print("\n⚠️ 注意：R²值较低，模型预测能力有限")
+    print("可能的原因：")
+    print("  1. 特征与目标变量的线性/非线性关系较弱")
+    print("  2. 可能需要更多相关特征")
+    print("  3. 数据中可能存在较大噪声")
+    print("  4. 样本量可能不足")
+    print("建议：仍可查看特征重要性和SHAP分析了解各因素的影响")
+elif test_r2 < 0.5:
+    print("\n✓ R²值中等，模型有一定预测能力")
+else:
+    print("\n✓ R²值良好，模型预测效果不错")
+
 # 交叉验证
-cv_scores = cross_val_score(model, X, y, cv=5, 
+# 注意：需要创建一个不带early_stopping_rounds的模型用于交叉验证
+# 因为cross_val_score不会提供验证集
+print("\n执行5折交叉验证...")
+model_cv = xgb.XGBRegressor(
+    objective='reg:squarederror',
+    n_estimators=200,
+    max_depth=6,
+    learning_rate=0.1,
+    subsample=0.8,
+    colsample_bytree=0.8,
+    random_state=42,
+    n_jobs=-1
+    # 注意：不设置early_stopping_rounds
+)
+cv_scores = cross_val_score(model_cv, X, y, cv=5, 
                             scoring='neg_root_mean_squared_error')
-print(f"\n5折交叉验证 RMSE: {-cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})")
+print(f"5折交叉验证 RMSE: {-cv_scores.mean():.4f} (+/- {cv_scores.std():.4f})")
 
 # 7. 特征重要性分析
 print("\n" + "=" * 60)
